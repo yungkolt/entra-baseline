@@ -1,0 +1,7 @@
+# Every change needs a code owner's approval (enforced by branch protection).
+*                         @yungkolt
+
+# Changes here can lock people out of the tenant or weaken the pipeline itself.
+/config/break-glass.yaml  @yungkolt
+/.github/                 @yungkolt
+/scripts/bootstrap.sh     @yungkolt

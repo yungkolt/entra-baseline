@@ -1,0 +1,22 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+
+# CI artefacts
+plan.json
+plan.md
+drift.md
+live-*.json
+
+# Python
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
