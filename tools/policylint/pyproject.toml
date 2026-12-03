@@ -1,0 +1,22 @@
+[project]
+name = "policylint"
+version = "1.0.0"
+description = "Guardrails for Conditional Access policy files: schema, references and the report-only promotion workflow."
+requires-python = ">=3.11"
+dependencies = ["PyYAML>=6.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+policylint = "policylint.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["policylint"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
