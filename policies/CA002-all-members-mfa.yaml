@@ -1,0 +1,16 @@
+id: CA002
+name: Require MFA for all member users
+state: report-only
+description: >-
+  Baseline MFA for every member account on every cloud app.
+
+conditions:
+  users:
+    include_groups: [all-members]
+  applications:
+    include: [All]
+  client_app_types: [browser, mobileAppsAndDesktopClients]
+
+grant:
+  operator: OR
+  controls: [mfa]

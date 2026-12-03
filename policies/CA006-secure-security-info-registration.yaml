@@ -1,0 +1,21 @@
+id: CA006
+name: Secure security info registration
+state: report-only
+description: >-
+  Registering or changing MFA methods requires MFA, or a sign-in from a
+  trusted network. This stops an attacker who has only a password from
+  enrolling their own authenticator.
+
+conditions:
+  users:
+    include_groups: [all-members]
+  applications:
+    user_actions: [registerSecurityInformation]
+  client_app_types: [all]
+  locations:
+    include: [All]
+    exclude: [AllTrusted]
+
+grant:
+  operator: OR
+  controls: [mfa]

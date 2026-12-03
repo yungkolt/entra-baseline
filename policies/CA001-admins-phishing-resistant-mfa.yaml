@@ -1,0 +1,33 @@
+id: CA001
+name: Require phishing-resistant MFA for admin roles
+state: report-only
+description: >-
+  Privileged roles must sign in with a phishing-resistant method (FIDO2,
+  Windows Hello for Business or certificate-based auth). Scoped to directory
+  roles rather than a group, so a new admin is covered the moment the role is
+  assigned.
+
+conditions:
+  users:
+    include_roles:
+      - Global Administrator
+      - Privileged Role Administrator
+      - Privileged Authentication Administrator
+      - Security Administrator
+      - Conditional Access Administrator
+      - Application Administrator
+      - Cloud Application Administrator
+      - Authentication Administrator
+      - User Administrator
+      - Helpdesk Administrator
+      - Exchange Administrator
+      - SharePoint Administrator
+      - Intune Administrator
+      - Billing Administrator
+  applications:
+    include: [All]
+  client_app_types: [all]
+
+grant:
+  operator: OR
+  authentication_strength: phishing-resistant

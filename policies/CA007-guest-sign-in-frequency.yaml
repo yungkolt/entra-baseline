@@ -1,0 +1,21 @@
+id: CA007
+name: Require MFA and limit session length for guests
+state: report-only
+description: >-
+  Guests must do MFA, re-authenticate every 12 hours and cannot keep a
+  persistent browser session.
+
+conditions:
+  users:
+    include_groups: [all-guests]
+  applications:
+    include: [All]
+  client_app_types: [browser, mobileAppsAndDesktopClients]
+
+grant:
+  operator: OR
+  controls: [mfa]
+
+session:
+  sign_in_frequency_hours: 12
+  persistent_browser: never

@@ -1,0 +1,18 @@
+# Emergency-access ("break-glass") accounts.
+#
+# Every Conditional Access policy in this repo excludes these object IDs. The
+# exclusion is added by Terraform, so a policy file cannot opt out of it.
+#
+# These accounts are NOT created or managed by Terraform, on purpose:
+#   * The pipeline's service principal has no User.ReadWrite permission, so a
+#     bad merge or a stolen workflow token cannot delete or change them.
+#   * They are cloud-only (*.onmicrosoft.com), not synced from AD.
+#   * They are excluded by user object ID, not by group. Anyone who can edit a
+#     group's members could otherwise drop them from the exclusion.
+#
+# Changing this file needs CODEOWNERS approval (see .github/CODEOWNERS).
+# Replace the placeholders with the object IDs of your two accounts, as shown
+# in bootstrap/README.md.
+break_glass_object_ids:
+  - 00000000-0000-0000-0000-000000000001 # bg-admin-01@<tenant>.onmicrosoft.com
+  - 00000000-0000-0000-0000-000000000002 # bg-admin-02@<tenant>.onmicrosoft.com

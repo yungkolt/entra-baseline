@@ -1,0 +1,19 @@
+id: CA003
+name: Block legacy authentication
+state: report-only
+description: >-
+  Legacy protocols (POP, IMAP, SMTP AUTH, older Office clients) cannot do MFA
+  and are the main target of password spraying. Exceptions go in the
+  ca-exclude-legacy-auth group, and each one needs a ticket and an expiry date.
+
+conditions:
+  users:
+    include_users: [All]
+    exclude_groups: [ca-exclude-legacy-auth]
+  applications:
+    include: [All]
+  client_app_types: [exchangeActiveSync, other]
+
+grant:
+  operator: OR
+  controls: [block]

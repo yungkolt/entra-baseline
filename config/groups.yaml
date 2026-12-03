@@ -1,0 +1,35 @@
+# Security groups used to scope Conditional Access policies.
+# Policies refer to groups by their key here (for example `all-members`), never
+# by object ID. Terraform resolves the key to the real ID.
+#
+# Dynamic groups need Entra ID P1, which Conditional Access needs anyway.
+
+groups:
+  all-members:
+    display_name: sg-dyn-all-members
+    description: All member (non-guest) users. Managed by entra-baseline.
+    dynamic_rule: (user.userType -eq "Member") and (user.accountEnabled -eq true)
+
+  all-guests:
+    display_name: sg-dyn-all-guests
+    description: All guest users. Managed by entra-baseline.
+    dynamic_rule: (user.userType -eq "Guest")
+
+  it-department:
+    display_name: sg-dyn-dept-it
+    description: Users whose department is IT. Managed by entra-baseline.
+    dynamic_rule: (user.department -eq "IT") and (user.userType -eq "Member")
+
+  ca-pilot:
+    display_name: sg-ca-pilot
+    description: >-
+      Assigned group for staged rollout. Scope a policy to this group first,
+      then widen it. Managed by entra-baseline; members are added by hand.
+    # No dynamic_rule means an assigned (static) group. Terraform owns the group
+    # but not its members, so membership changes are not reported as drift.
+
+  ca-exclude-legacy-auth:
+    display_name: sg-ca-exclude-legacy-auth
+    description: >-
+      Time-boxed exception group for the legacy auth block. Every member needs
+      a ticket and an expiry date. Managed by entra-baseline.

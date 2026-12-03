@@ -1,0 +1,22 @@
+# Named locations used by Conditional Access policies.
+# Policies refer to them by key, or by the built-in values `All` / `AllTrusted`.
+
+named_locations:
+  corp-egress:
+    display_name: NL - Corporate egress IPs
+    type: ip
+    trusted: true
+    # Documentation ranges (RFC 5737). Replace them with your real egress IPs.
+    ip_ranges:
+      - 203.0.113.0/24
+      - 198.51.100.10/32
+
+  allowed-countries:
+    display_name: NL - Allowed countries
+    type: country
+    # ISO 3166-1 alpha-2 codes.
+    countries:
+      - US
+      - CA
+      - GB
+    include_unknown: false

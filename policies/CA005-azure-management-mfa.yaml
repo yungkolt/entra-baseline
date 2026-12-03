@@ -1,0 +1,18 @@
+id: CA005
+name: Require MFA for Azure management
+state: report-only
+description: >-
+  MFA on every call to Azure Resource Manager (portal, CLI, PowerShell,
+  Terraform as a user). Also covers non-admins who hold Azure RBAC roles but
+  no Entra directory role.
+
+conditions:
+  users:
+    include_users: [All]
+  applications:
+    include: [azure-management]
+  client_app_types: [all]
+
+grant:
+  operator: OR
+  controls: [mfa]

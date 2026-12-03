@@ -1,0 +1,21 @@
+id: CA004
+name: Block sign-ins from outside allowed countries
+state: report-only
+description: >-
+  Blocks sign-ins from any country that is not in the allowed-countries named
+  location. Corporate egress IPs are exempt, so VPN users with odd geo-IP
+  results are not locked out.
+
+conditions:
+  users:
+    include_users: [All]
+  applications:
+    include: [All]
+  client_app_types: [all]
+  locations:
+    include: [All]
+    exclude: [allowed-countries, corp-egress]
+
+grant:
+  operator: OR
+  controls: [block]
