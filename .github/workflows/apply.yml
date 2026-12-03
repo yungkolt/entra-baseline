@@ -1,0 +1,67 @@
+name: apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - "config/**"
+      - "policies/**"
+  workflow_dispatch: # re-apply main, e.g. to restore code after portal drift
+
+permissions:
+  contents: read
+
+# Never run two applies at once, and never cancel one halfway.
+concurrency:
+  group: terraform-apply
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: 1.13.5
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  apply:
+    name: Apply to tenant
+    runs-on: ubuntu-latest
+    # The apply identity only trusts tokens for this environment, and the
+    # environment only allows the main branch (see docs/setup.md).
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_APPLY_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.TFSTATE_SUBSCRIPTION_ID }}
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=tfstate"
+
+      # Re-plan on the merged commit rather than reusing the PR plan. The PR
+      # plan may be out of date if other PRs merged in the meantime.
+      - name: terraform plan
+        run: terraform plan -out=tfplan
+
+      - name: Summarise plan
+        run: ../scripts/plan-summary.sh tfplan >> "$GITHUB_STEP_SUMMARY"
+
+      - name: terraform apply
+        run: terraform apply tfplan

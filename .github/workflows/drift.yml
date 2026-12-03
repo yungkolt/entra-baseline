@@ -1,0 +1,92 @@
+name: drift
+
+on:
+  schedule:
+    - cron: "23 6 * * *" # daily, 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drift
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: 1.13.5
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  drift:
+    name: Detect drift
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # read-only identity
+      issues: write   # open/update/close the drift issue
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.TFSTATE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Azure login (OIDC, for Graph queries)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: terraform plan
+        working-directory: terraform
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=tfstate"
+          terraform plan -lock=false -out=tfplan
+          terraform show -json tfplan > ../plan.json
+
+      # Terraform cannot see objects it does not manage, so list them from Graph.
+      - name: Fetch live Conditional Access objects
+        run: |
+          az rest --method get --url "https://graph.microsoft.com/v1.0/identity/conditionalAccess/policies" > live-policies.json
+          az rest --method get --url "https://graph.microsoft.com/v1.0/identity/conditionalAccess/namedLocations" > live-locations.json
+
+      - name: Build report
+        id: report
+        run: |
+          scripts/drift-report.sh plan.json live-policies.json live-locations.json config/break-glass.yaml > drift.md
+          cat drift.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open, update or close the drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRIFT: ${{ steps.report.outputs.drift }}
+        run: |
+          issue=$(gh api "repos/$GITHUB_REPOSITORY/issues?labels=drift&state=open" --jq '.[0].number // empty')
+          if [[ "$DRIFT" == "true" ]]; then
+            if [[ -n "$issue" ]]; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$issue" -F body=@drift.md >/dev/null
+              echo "Updated drift issue #$issue"
+            else
+              gh api "repos/$GITHUB_REPOSITORY/issues" -f title="Drift detected in Entra ID" \
+                -F body=@drift.md -f "labels[]=drift" >/dev/null
+              echo "Opened a drift issue"
+            fi
+            echo "::error::Drift detected. See the drift issue and the job summary."
+            exit 1
+          elif [[ -n "$issue" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$issue/comments" \
+              -f body="No drift on the $(date -u +%F) run. Closing." >/dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$issue" -f state=closed >/dev/null
+            echo "Closed drift issue #$issue"
+          fi

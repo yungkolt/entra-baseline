@@ -1,0 +1,129 @@
+name: pull-request
+
+on:
+  pull_request:
+    branches: [main]
+    # Re-run when an override label (soak-override, enforced-edit, allow-destroy) is added or removed.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: 1.13.5
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  checks:
+    name: Guardrails, lint and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # policylint reads the base branch history for the soak period
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install policylint
+        run: pip install "./tools/policylint[test]"
+
+      - name: Policy guardrails (report-only first, soak, pure promotion)
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          args=(--base-ref "$BASE_REF" --soak-days 7)
+          jq -e 'index("soak-override")' <<<"$LABELS" >/dev/null && args+=(--allow-short-soak)
+          jq -e 'index("enforced-edit")' <<<"$LABELS" >/dev/null && args+=(--allow-enforced-edit)
+          policylint "${args[@]}"
+
+      - name: policylint unit tests
+        run: pytest -q tools/policylint
+
+      - name: ShellCheck
+        run: shellcheck scripts/*.sh
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+        working-directory: terraform
+
+      - name: terraform validate and test (mocked provider, no tenant access)
+        working-directory: terraform
+        run: |
+          terraform init -backend=false
+          terraform validate
+          terraform test
+
+  plan:
+    name: Plan against the tenant
+    needs: checks
+    # Fork PRs get no OIDC token, so skip rather than fail.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write       # GitHub OIDC -> Entra ID (read-only identity)
+      pull-requests: write  # plan comment
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.TFSTATE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        working-directory: terraform
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=tfstate"
+
+      # The plan identity can only read state, so it cannot take the lock.
+      # Applies are serialised in apply.yml instead.
+      - name: terraform plan
+        working-directory: terraform
+        run: terraform plan -lock=false -out=tfplan
+
+      - name: Summarise plan
+        id: summary
+        working-directory: terraform
+        run: |
+          ../scripts/plan-summary.sh tfplan > ../plan.md
+          cat ../plan.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post or update PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.body | startswith("<!-- entra-baseline:plan -->"))][0].id // empty')
+          if [[ -n "$id" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@plan.md >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@plan.md >/dev/null
+          fi
+
+      - name: Block unlabelled destroys
+        if: steps.summary.outputs.has_destroy == 'true' && !contains(github.event.pull_request.labels.*.name, 'allow-destroy')
+        run: |
+          echo "::error::This plan deletes or replaces resources. Review the plan comment and add the 'allow-destroy' label if it is intended."
+          exit 1
